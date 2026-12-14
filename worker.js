@@ -6,7 +6,12 @@ export default {
     if (request.method === "GET" && url.pathname === "/") {
       return new Response("OTC AI SIGNAL is running");
     }
-
+    // Проверка Durable Object
+    if (request.method === "GET" && url.pathname === "/feed-check") {
+      const id = env.MARKET_FEED.idFromName("main");
+      const feed = env.MARKET_FEED.get(id);
+      return await feed.fetch("https://market-feed/check");
+    }
     // Безопасная настройка Telegram webhook
     if (request.method === "POST" && url.pathname === "/setup") {
   if (!env.SETUP_KEY || !env.BOT_TOKEN || !env.WEBHOOK_SECRET) {
