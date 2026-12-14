@@ -47,13 +47,8 @@ if (request.method === "POST" && url.pathname === "/test-feed") {
   if (auth !== `Bearer ${env.SETUP_KEY}`) {
     return new Response("Forbidden", { status: 403 });
   }
-
-  const apiUrl = new URL("https://otcharts.com/v1/candles");
-  apiUrl.searchParams.set("venue", "otc");
-  apiUrl.searchParams.set("symbol", "EURUSD_otc");
-  apiUrl.searchParams.set("tf", "60");
-  apiUrl.searchParams.set("limit", "5");
-
+  const apiUrl = new URL("https://otcharts.com/v1/usage");
+  
   const result = await fetch(apiUrl, {
     headers: {
       "Authorization": `Bearer ${env.OTCHARTS_API_KEY}`,
