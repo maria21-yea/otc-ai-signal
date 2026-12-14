@@ -36,6 +36,36 @@ export default {
     headers: { "Content-Type": "application/json" }
   });
 }
+    // Тест получения OTC-котировок
+if (request.method === "POST" && url.pathname === "/test-feed") {
+  if (!env.SETUP_KEY || !env.OTCHARTS_API_KEY) {
+    return new Response("Missing secrets", { status: 500 });
+  }
+
+  const auth = request.headers.get("Authorization");
+
+  if (auth !== `Bearer ${env.SETUP_KEY}`) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  const apiUrl = new URL("https://otcharts.com/v1/candles");
+  apiUrl.searchParams.set("venue", "otc");
+  apiUrl.searchParams.set("symbol", "EURUSD_otc");
+  apiUrl.searchParams.set("tf", "60");
+  apiUrl.searchParams.set("limit", "5");
+
+  const result = await fetch(apiUrl, {
+    headers: {
+      "Authorization": `Bearer ${env.OTCHARTS_API_KEY}`,
+      "User-Agent": "OTC-AI-SIGNAL/1.0"
+    }
+  });
+
+  return new Response(await result.text(), {
+    status: result.status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
     // Принимаем сообщения только от Telegram
     if (request.method !== "POST" || url.pathname !== "/telegram") {
       return new Response("Not found", { status: 404 });
