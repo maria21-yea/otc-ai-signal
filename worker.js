@@ -142,7 +142,3 @@ export class MarketFeed {
     return new Response("MarketFeed is running");
   }
 }
-
-export {
-  worker_default as default
-};
