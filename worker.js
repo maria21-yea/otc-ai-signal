@@ -131,3 +131,20 @@ if (request.method === "POST" && url.pathname === "/test-feed") {
     }
   }
 };
+
+};
+
+export class MarketFeed {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    return new Response("MarketFeed is running");
+  }
+}
+
+export {
+  worker_default as default
+};
