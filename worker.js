@@ -132,8 +132,6 @@ if (request.method === "POST" && url.pathname === "/test-feed") {
   }
 };
 
-};
-
 export class MarketFeed {
   constructor(ctx, env) {
     this.ctx = ctx;
