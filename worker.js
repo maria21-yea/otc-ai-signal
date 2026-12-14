@@ -8,7 +8,7 @@ export default {
     }
 
     // Безопасная настройка Telegram webhook
-    if (request.method === "GET" && url.pathname === "/setup") {
+    if (request.method === "POST" && url.pathname === "/setup") {
       if (!env.SETUP_KEY || url.searchParams.get("key") !== env.SETUP_KEY) {
         return new Response("Forbidden", { status: 403 });
       }
