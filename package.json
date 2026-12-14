@@ -1,0 +1,9 @@
+{
+  "name": "otc-ai-signal",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@microsoft/signalr": "8.0.0"
+  }
+}
