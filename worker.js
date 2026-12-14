@@ -9,33 +9,33 @@ export default {
 
     // Безопасная настройка Telegram webhook
     if (request.method === "POST" && url.pathname === "/setup") {
-      if (!env.SETUP_KEY || url.searchParams.get("key") !== env.SETUP_KEY) {
-        return new Response("Forbidden", { status: 403 });
-      }
+  if (!env.SETUP_KEY || !env.BOT_TOKEN || !env.WEBHOOK_SECRET) {
+    return new Response("Missing secrets", { status: 500 });
+  }
 
-      if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) {
-        return new Response("Missing secrets", { status: 500 });
-      }
+  const auth = request.headers.get("Authorization");
+  if (auth !== `Bearer ${env.SETUP_KEY}`) {
+    return new Response("Forbidden", { status: 403 });
+  }
 
-      const webhookUrl = `${url.origin}/telegram`;
+  const webhookUrl = `${url.origin}/telegram`;
 
-      const result = await fetch(
-        `https://api.telegram.org/bot${env.BOT_TOKEN}/setWebhook`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: webhookUrl,
-            secret_token: env.WEBHOOK_SECRET
-          })
-        }
-      );
-
-      return new Response(await result.text(), {
-        headers: { "Content-Type": "application/json" }
-      });
+  const result = await fetch(
+    `https://api.telegram.org/bot${env.BOT_TOKEN}/setWebhook`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: webhookUrl,
+        secret_token: env.WEBHOOK_SECRET
+      })
     }
+  );
 
+  return new Response(await result.text(), {
+    headers: { "Content-Type": "application/json" }
+  });
+}
     // Принимаем сообщения только от Telegram
     if (request.method !== "POST" || url.pathname !== "/telegram") {
       return new Response("Not found", { status: 404 });
