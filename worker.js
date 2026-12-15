@@ -1,8 +1,4 @@
-import {
-  HubConnectionBuilder,
-  HttpTransportType,
-  LogLevel
-} from "@microsoft/signalr";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -142,14 +138,14 @@ if (request.method === "POST" && url.pathname === "/test-feed") {
   }
 };
 
-
-
 export class MarketFeed {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
-    this.connection = null;
-    this.startPromise = null;
+    this.ws = null;
+    this.buffer = "";
+    this.handshakeDone = false;
+    this.status = "disconnected";
     this.lastTick = null;
     this.lastCandle = null;
     this.tickCount = 0;
@@ -157,70 +153,136 @@ export class MarketFeed {
     this.lastError = null;
   }
 
+  send(target, args) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      throw new Error("WebSocket is not open");
+    }
+
+    this.ws.send(JSON.stringify({
+      type: 1,
+      target,
+      arguments: args
+    }) + "\x1e");
+  }
+
   async connect() {
-    if (this.connection?.state === "Connected") {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN &&
+        this.handshakeDone) {
       return;
     }
 
-    if (this.startPromise) {
-      return this.startPromise;
-    }
+    this.status = "connecting";
+    this.lastError = null;
+    this.buffer = "";
+    this.handshakeDone = false;
 
-    this.startPromise = (async () => {
-      const connection = new HubConnectionBuilder()
-        .withUrl("https://biquote.io/hubs/tick", {
-          skipNegotiation: true,
-          transport: HttpTransportType.WebSockets
-        })
-        .withAutomaticReconnect()
-        .configureLogging(LogLevel.Warning)
-        .build();
+    const ws = new WebSocket(
+      "wss://biquote.io/hubs/tick"
+    );
 
-      connection.on("ReceiveTick", (tick) => {
-        this.lastTick = tick;
-        this.tickCount++;
-      });
+    this.ws = ws;
 
-      connection.on("ReceiveCandle", (candle) => {
-        this.lastCandle = candle;
-        this.candleCount++;
-      });
+    await new Promise((resolve, reject) => {
+      let settled = false;
 
-      connection.onreconnected(async () => {
-        await connection.invoke("Subscribe", ["EURUSD"]);
-        await connection.invoke(
-          "SubscribeCandles",
-          ["EURUSD"],
-          "1m"
+      const timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("SignalR handshake timeout"));
+        }
+      }, 10000);
+
+      const fail = (error) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          reject(error);
+        }
+      };
+
+      ws.addEventListener("open", () => {
+        ws.send(
+          JSON.stringify({
+            protocol: "json",
+            version: 1
+          }) + "\x1e"
         );
       });
 
-      connection.onclose((error) => {
-        this.lastError = error?.message || "Connection closed";
+      ws.addEventListener("message", async (event) => {
+        try {
+          const data = typeof event.data === "string"
+            ? event.data
+            : new TextDecoder().decode(event.data);
+
+          this.buffer += data;
+
+          const frames = this.buffer.split("\x1e");
+          this.buffer = frames.pop() || "";
+
+          for (const frame of frames) {
+            if (!frame) continue;
+
+            const message = JSON.parse(frame);
+
+            if (!this.handshakeDone) {
+              if (message.error) {
+                throw new Error(message.error);
+              }
+
+              this.handshakeDone = true;
+              this.status = "connected";
+
+              this.send("Subscribe", [["EURUSD"]]);
+              this.send(
+                "SubscribeCandles",
+                [["EURUSD"], "1m"]
+              );
+
+              if (!settled) {
+                settled = true;
+                clearTimeout(timeout);
+                resolve();
+              }
+
+              continue;
+            }
+
+            if (message.type === 1) {
+              if (message.target === "ReceiveTick") {
+                this.lastTick = message.arguments?.[0] || null;
+                this.tickCount++;
+              }
+
+              if (message.target === "ReceiveCandle") {
+                this.lastCandle = message.arguments?.[0] || null;
+                this.candleCount++;
+              }
+            }
+
+            if (message.type === 7) {
+              this.lastError = message.error || "SignalR closed";
+              this.status = "disconnected";
+            }
+          }
+        } catch (error) {
+          this.lastError = error.message;
+          fail(error);
+        }
       });
 
-      this.connection = connection;
+      ws.addEventListener("error", () => {
+        this.lastError = "WebSocket connection error";
+        fail(new Error(this.lastError));
+      });
 
-      await connection.start();
-
-      await connection.invoke("Subscribe", ["EURUSD"]);
-
-      await connection.invoke(
-        "SubscribeCandles",
-        ["EURUSD"],
-        "1m"
-      );
-    })();
-
-    try {
-      await this.startPromise;
-    } catch (error) {
-      this.lastError = error.message;
-      this.connection = null;
-      throw error;
-    } finally {
-      this.startPromise = null;
-    }
+      ws.addEventListener("close", (event) => {
+        this.status = "disconnected";
+        this.lastError =
+          "WebSocket closed: " + event.code;
+        fail(new Error(this.lastError));
+      });
+    });
   }
 
   async fetch(request) {
@@ -234,7 +296,7 @@ export class MarketFeed {
       await this.connect();
 
       return Response.json({
-        status: "connected",
+        status: this.status,
         symbol: "EURUSD",
         timeframe: "1m",
         tick_count: this.tickCount,
@@ -244,9 +306,12 @@ export class MarketFeed {
         error: this.lastError
       });
     } catch (error) {
+      this.status = "connection_failed";
+      this.lastError = error.message;
+
       return Response.json({
-        status: "connection_failed",
-        error: error.message
+        status: this.status,
+        error: this.lastError
       }, { status: 502 });
     }
   }
