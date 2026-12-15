@@ -137,6 +137,7 @@ if (request.method === "POST" && url.pathname === "/test-feed") {
   }
 };
 
+
 export class MarketFeed {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -144,6 +145,16 @@ export class MarketFeed {
   }
 
   async fetch(request) {
-    return new Response("MarketFeed is running");
+    const url = new URL(request.url);
+
+    if (url.pathname === "/check") {
+      return Response.json({
+        status: "running",
+        signalr_package: "not_connected",
+        message: "MarketFeed is ready for SignalR testing"
+      });
+    }
+
+    return new Response("Not found", { status: 404 });
   }
 }
