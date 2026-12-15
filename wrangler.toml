@@ -10,3 +10,7 @@ class_name = "MarketFeed"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MarketFeed"]
+[[d1_databases]]
+binding = "DB"
+database_name = "otc-ai-signals-db"
+database_id = "d9829362-25f1-40fe-83c6-ed639e136e9c"
