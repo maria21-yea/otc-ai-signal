@@ -1,3 +1,8 @@
+import {
+  HubConnectionBuilder,
+  HttpTransportType,
+  LogLevel
+} from "@microsoft/signalr";
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -138,23 +143,111 @@ if (request.method === "POST" && url.pathname === "/test-feed") {
 };
 
 
+
 export class MarketFeed {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    this.connection = null;
+    this.startPromise = null;
+    this.lastTick = null;
+    this.lastCandle = null;
+    this.tickCount = 0;
+    this.candleCount = 0;
+    this.lastError = null;
+  }
+
+  async connect() {
+    if (this.connection?.state === "Connected") {
+      return;
+    }
+
+    if (this.startPromise) {
+      return this.startPromise;
+    }
+
+    this.startPromise = (async () => {
+      const connection = new HubConnectionBuilder()
+        .withUrl("https://biquote.io/hubs/tick", {
+          skipNegotiation: true,
+          transport: HttpTransportType.WebSockets
+        })
+        .withAutomaticReconnect()
+        .configureLogging(LogLevel.Warning)
+        .build();
+
+      connection.on("ReceiveTick", (tick) => {
+        this.lastTick = tick;
+        this.tickCount++;
+      });
+
+      connection.on("ReceiveCandle", (candle) => {
+        this.lastCandle = candle;
+        this.candleCount++;
+      });
+
+      connection.onreconnected(async () => {
+        await connection.invoke("Subscribe", ["EURUSD"]);
+        await connection.invoke(
+          "SubscribeCandles",
+          ["EURUSD"],
+          "1m"
+        );
+      });
+
+      connection.onclose((error) => {
+        this.lastError = error?.message || "Connection closed";
+      });
+
+      this.connection = connection;
+
+      await connection.start();
+
+      await connection.invoke("Subscribe", ["EURUSD"]);
+
+      await connection.invoke(
+        "SubscribeCandles",
+        ["EURUSD"],
+        "1m"
+      );
+    })();
+
+    try {
+      await this.startPromise;
+    } catch (error) {
+      this.lastError = error.message;
+      this.connection = null;
+      throw error;
+    } finally {
+      this.startPromise = null;
+    }
   }
 
   async fetch(request) {
     const url = new URL(request.url);
 
-    if (url.pathname === "/check") {
-      return Response.json({
-        status: "running",
-        signalr_package: "not_connected",
-        message: "MarketFeed is ready for SignalR testing"
-      });
+    if (url.pathname !== "/check") {
+      return new Response("Not found", { status: 404 });
     }
 
-    return new Response("Not found", { status: 404 });
+    try {
+      await this.connect();
+
+      return Response.json({
+        status: "connected",
+        symbol: "EURUSD",
+        timeframe: "1m",
+        tick_count: this.tickCount,
+        candle_count: this.candleCount,
+        last_tick: this.lastTick,
+        last_candle: this.lastCandle,
+        error: this.lastError
+      });
+    } catch (error) {
+      return Response.json({
+        status: "connection_failed",
+        error: error.message
+      }, { status: 502 });
+    }
   }
 }
