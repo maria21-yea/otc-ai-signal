@@ -266,9 +266,19 @@ export class MarketFeed {
               }
 
               if (message.target === "ReceiveCandle") {
-                this.lastCandle = message.arguments?.[0] || null;
-                this.candleCount++;
-              }
+  const candle = message.arguments?.[0] || null;
+
+  if (candle) {
+    this.lastCandle = candle;
+    this.candleCount++;
+
+    this.ctx.waitUntil(
+      this.saveCandle(candle).catch((error) => {
+        this.lastError = "D1 save error: " + error.message;
+      })
+    );
+  }
+}
             }
 
             if (message.type === 7) {
@@ -295,7 +305,43 @@ export class MarketFeed {
       });
     });
   }
-
+  async saveCandle(candle) {
+    await this.env.DB.prepare(`
+      INSERT INTO candles (
+        symbol,
+        timeframe,
+        open_time,
+        open,
+        high,
+        low,
+        close,
+        volume,
+        tick_volume,
+        source
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(symbol, timeframe, open_time)
+      DO UPDATE SET
+        open = excluded.open,
+        high = excluded.high,
+        low = excluded.low,
+        close = excluded.close,
+        volume = excluded.volume,
+        tick_volume = excluded.tick_volume,
+        source = excluded.source
+    `).bind(
+      candle.symbol || "EURUSD",
+      candle.interval || "1m",
+           new Date(candle.openTime).toISOString(),
+      Number(candle.open),
+      Number(candle.high),
+      Number(candle.low),
+      Number(candle.close),
+      candle.volume ?? null,
+      candle.tickVolume ?? null,
+      candle.source ?? null
+    ).run();
+  }
   async fetch(request) {
     const url = new URL(request.url);
 
